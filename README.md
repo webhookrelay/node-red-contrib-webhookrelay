@@ -1,90 +1,61 @@
 <p align="center">
-    <a href="https://webhookrelay.com" rel="noopener" target="_blank"><img width="100" src="https://webhookrelay.com/images/sat_logo.png"></a>
+    <a href="https://webhookrelay.com" rel="noopener" target="_blank"><img width="90" src="https://webhookrelay.com/images/logo.png" alt="Webhook Relay"></a>
 </p>
+
+# node-red-contrib-webhookrelay
 
 [![CI](https://github.com/webhookrelay/node-red-contrib-webhookrelay/actions/workflows/ci.yml/badge.svg)](https://github.com/webhookrelay/node-red-contrib-webhookrelay/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/node-red-contrib-webhookrelay.svg)](https://www.npmjs.com/package/node-red-contrib-webhookrelay)
 
-# node-red-contrib-webhookrelay
+Receive webhooks in Node-RED **without exposing it to the internet**. The node
+gives you a public [Webhook Relay](https://webhookrelay.com) HTTPS endpoint and
+streams everything sent to it into your flow over an outbound WebSocket — no
+public IP, no port forwarding, no tunnel, no agent. It can also reply to the
+webhook caller straight from the flow.
 
-Receive webhooks (and reply to them) in Node-RED **without exposing it to the
-internet**. Webhooks are received on a public [Webhook Relay](https://webhookrelay.com)
-endpoint and streamed to Node-RED over an outbound WebSocket — no public IP,
-no NAT/firewall configuration, no tunnel and no agent to run.
+Typical use: GitHub, Stripe, IFTTT, CI or smart-home webhooks delivered to a
+Node-RED running on a laptop, Raspberry Pi or private network —
+[somewhere it would be unsafe to expose directly](https://github.com/node-red/cookbook.nodered.org/wiki/How-to-safely-expose-Node-RED-to-the-Internet).
 
-## What problem does it solve?
+## Quick start
 
-Node-RED is great at receiving and processing events but is not considered
-safe to expose to the internet directly (more info
-[here](https://github.com/node-red/cookbook.nodered.org/wiki/How-to-safely-expose-Node-RED-to-the-Internet)).
-Exposing it would also require a public cloud instance or router NAT/firewall
-changes. This node avoids all of that: Node-RED opens the connection itself.
+1. Install the node (palette manager, or `npm install node-red-contrib-webhookrelay`)
+2. Get an API key from [my.webhookrelay.com/tokens](https://my.webhookrelay.com/tokens) (free tier available)
+3. Drag the **webhook relay** node into a flow, paste the API key (`sk-…`) into
+   the **secret** field (a classic token pair fills both fields), wire it to a
+   debug node and **Deploy**
 
-## Setup
-
-1. Get an [API key or token](https://my.webhookrelay.com/tokens) (free tier available)
-2. Install the node:
-
-   ```bash
-   npm install node-red-contrib-webhookrelay
-   ```
-
-3. Drag the **webhook relay** node into a flow and open it:
-   - paste your credentials — an API key (`sk-…`) goes into the **secret**
-     field (leave **key** empty); a classic token pair fills both fields
-   - keep the default bucket `node-red` (or name your own)
-4. Wire the output to a debug node and **Deploy**.
-
-That's it — the node **automatically configures everything in Webhook Relay**:
-the bucket (with streaming enabled), a public input endpoint named `node-red`
-(with your configured response) and an internal output the event stream is
-scoped to. Everything is find-or-create and nothing is ever deleted, so the
-public URL stays stable across redeploys.
-
-The public endpoint URL is logged on deploy (also visible on the
-[buckets page](https://my.webhookrelay.com/buckets)):
+The node configures everything in Webhook Relay for you — bucket, public
+endpoint and event stream — and logs the URL to give your webhook provider:
 
 ```
 bucket "node-red": send webhooks to https://<generated>.hooks.webhookrelay.com
 ```
 
-Point any webhook provider (GitHub, Stripe, IFTTT, a smartphone, …) at that
-URL and the requests appear as messages in your flow.
+Nothing is ever deleted and the URL stays stable across redeploys; it is also
+shown on the [buckets page](https://my.webhookrelay.com/buckets).
 
 ## Output message
 
+`msg.topic` is the bucket name; `msg.payload` carries the full request:
+
 ```json
 {
-    "topic": "node-red",
-    "payload": {
-        "type": "webhook",
-        "meta": {
-            "id": "xxxxx-xxxx-xxxx-ab1d-89a8b0505693",
-            "bucket_id": "12302faf-43bd-43c4-ab1d-89a8b0505693",
-            "bucket_name": "node-red",
-            "input_id": "544a6fe8-83fe-4361-a264-0fd486e1665d",
-            "input_name": "node-red",
-            "output_name": "node-red"
-        },
-        "headers": {
-            "Content-Type": ["application/json"]
-        },
-        "query": "",
-        "body": "{\n\t\"msg\": \"hello Node-RED!\"\n}",
-        "method": "PUT"
-    }
+    "meta": { "id": "…", "bucket_name": "node-red", "input_name": "node-red" },
+    "headers": { "Content-Type": ["application/json"] },
+    "query": "",
+    "body": "{\"msg\":\"hello Node-RED!\"}",
+    "method": "POST"
 }
 ```
 
-`payload.body` is the raw request body string — parse JSON with a JSON node or
-`JSON.parse()`.
+`payload.body` is the raw string — parse JSON with a JSON node or `JSON.parse()`.
 
-## Sending responses back to the caller
+## Replying to webhooks
 
-By default the endpoint replies immediately with the **static** status code and
-body configured on the node. To respond dynamically from your flow instead, set
-the node's **Response** option to *From flow*, then send a message into the
-node's input:
+By default the endpoint replies immediately with the static status code and
+body set on the node. To reply from your flow instead, set **Response** to
+*From flow* and send a message into the node's input:
 
 ```javascript
 return {
@@ -95,29 +66,10 @@ return {
 };
 ```
 
-A ready-made flow is available in the editor under **Import → Examples →
+A ready-made flow is in the editor under **Import → Examples →
 node-red-contrib-webhookrelay**.
 
-## Development & testing
+## Development
 
-See [AGENTS.md](AGENTS.md) for the local Docker-based Node-RED setup, tests
-and the release process.
-
-## Alternative methods
-
-You can also use the Webhook Relay CLI — one-way webhook forwarding:
-
-```bash
-relay forward --bucket node-red http://127.0.0.1:1880/your/http/endpoint
-```
-
-Or exposing the whole Node-RED instance through a tunnel:
-
-```bash
-relay connect http://127.0.0.1:1880
-```
-
-## Pricing — free + paid options
-
-Webhook Relay has a free tier that is enough for a lot of integrations, and
-paid plans support the project: https://webhookrelay.com/pricing/
+Local Docker-based Node-RED setup, tests and release process: see
+[AGENTS.md](AGENTS.md).

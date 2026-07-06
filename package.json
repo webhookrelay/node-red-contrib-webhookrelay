@@ -4,7 +4,7 @@
   "description": "Receive and respond to webhooks in Node-RED without a public IP, tunnel or agent — auto-configures Webhook Relay buckets and streams events over an outbound WebSocket",
   "main": "webhookrelay.js",
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "repository": {
     "type": "git",
