@@ -1,0 +1,30 @@
+# Local Node-RED for developing and testing node-red-contrib-webhookrelay.
+#
+# The node receives events over an outbound WebSocket that Node-RED opens
+# itself, so Node-RED needs NO public URL — no tunnel, no port forwarding, no
+# relay agent. Only port 1880 (the editor) is published, to localhost.
+#
+#   cd .. && npm install          # the node needs its `ws` dependency present
+#   cd docker && docker compose up
+#   open http://localhost:1880
+#
+# The repository is mounted straight into Node-RED's userDir node_modules —
+# Node-RED discovers any package there whose package.json has a "node-red"
+# section. After changing node code, `docker compose restart` to reload.
+
+# explicit project name — the directory-derived default ("docker") collides
+# with other repos that keep their compose file in a docker/ folder
+name: node-red-webhookrelay
+
+services:
+  node-red:
+    image: nodered/node-red:latest
+    container_name: node-red-webhookrelay
+    ports:
+      - '127.0.0.1:1880:1880'
+    volumes:
+      - node_red_data:/data
+      - ..:/data/node_modules/node-red-contrib-webhookrelay:ro
+
+volumes:
+  node_red_data:

@@ -1,111 +1,142 @@
 /**
- * Copyright JS Foundation and other contributors, http://js.foundation
+ * Webhook Relay node for Node-RED.
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Receives webhooks over an outbound WebSocket — Node-RED needs no public IP,
+ * tunnel or agent and is never exposed to the internet. With auto-configuration
+ * enabled the node provisions everything it needs in Webhook Relay on deploy:
+ * the bucket (with streaming on), a public input endpoint (with the configured
+ * response) and an internal output the subscription is scoped to. Everything
+ * is find-or-create and nothing is ever deleted.
  *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- **/
-
-// If you use this as a template, update the copyright with your own name.
-
-// Sample Node-RED node file
-
+ * Nodes deployed before auto-configuration existed (< 1.0.0) have no
+ * `autoConfigure` property and keep their exact legacy behaviour: subscribe to
+ * the configured buckets as-is, no filtering, no provisioning.
+ */
 
 module.exports = function (RED) {
-    "use strict";
-    // require any external libraries we may need....
-    //var foo = require("foo-library");
-    var ws = require(`webhookrelay-ws-client`);
+    'use strict';
 
-    // The main node definition - most things happen in here
+    const api = require('./lib/api');
+    const { WebhookRelaySocket } = require('./lib/socket');
+
     function WebhookRelayNode(n) {
-        // Create a RED node
         RED.nodes.createNode(this, n);
-        this.title = n.title
+        const node = this;
 
-        this.status({ fill: "red", shape: "ring", text: "disconnected" });
+        const autoConfigure = n.autoConfigure === undefined ? false : !!n.autoConfigure;
+        const bucketNames = (n.buckets || '')
+            .split(',')
+            .map((name) => name.trim())
+            .filter(Boolean);
+        if (autoConfigure && bucketNames.length === 0) bucketNames.push(api.RESOURCE_NAME);
 
-        // Store local copies of the node configuration (as defined in the .html)
-        if (n.buckets !== "") {
-            this.bucketsFilter = n.buckets.split(",");
-            for (var i = 0; i < this.bucketsFilter.length; i++) {
-                this.bucketsFilter[i] = this.bucketsFilter[i].trim()
-            }
-        } else {
-            this.bucketsFilter = []
+        const cfg = {
+            baseUrl: (n.apiUrl || api.DEFAULT_BASE_URL).trim().replace(/\/+$/, ''),
+            auth: api.resolveAuth(node.credentials || {}),
+        };
+        if (!cfg.auth) {
+            node.status({ fill: 'red', shape: 'ring', text: 'missing credentials' });
+            node.error(
+                'No Webhook Relay credentials set. Add a token key & secret (or an API key) from https://my.webhookrelay.com/tokens'
+            );
+            return;
         }
 
-        var credentials = this.credentials;
-        if ((credentials) && (credentials.hasOwnProperty("key"))) { this.key = credentials.key; }
-        else { this.error("No Webhook Relay token key set"); }
-        if ((credentials) && (credentials.hasOwnProperty("secret"))) { this.secret = credentials.secret; }
-        else { this.error("No Webhook Relay token secret set"); }
+        let socket = null;
+        let closed = false;
+        node.status({ fill: 'grey', shape: 'ring', text: 'connecting' });
 
+        async function start() {
+            let buckets = bucketNames;
+            let outputNames;
 
-        // copy "this" object in case we need it in context of callbacks of other functions.
-        var node = this;
-
-        var handler = function (payload) {
-            // checking for status messages
-            var parsed = JSON.parse(payload);
-            if (parsed.type === 'status') {
-                switch (parsed.status) {
-                    case 'subscribed':
-                        node.status({ fill: "green", shape: "dot", text: "connected" });
-                        break;
-                    case 'unauthorized':                        
-                        node.status({ fill: "red", shape: "ring", text: "unauthorized" });
-                        break;
-                    default:
-                        break;
+            if (autoConfigure) {
+                const response = {
+                    statusCode: parseInt(n.responseCode, 10) || 200,
+                    body: n.responseBody || '',
+                    dynamic: n.responseMode === 'dynamic',
+                };
+                try {
+                    const configured = [];
+                    for (const name of bucketNames) {
+                        configured.push(await api.configureBucket(cfg, name, response));
+                    }
+                    // subscribe by ID, scoped to our own output ('' covers buckets
+                    // that stream without any outputs)
+                    buckets = configured.map((c) => c.bucket.id);
+                    outputNames = ['', api.RESOURCE_NAME];
+                    for (const c of configured) {
+                        node.log(`bucket "${c.bucket.name}": send webhooks to ${c.url}`);
+                    }
+                } catch (err) {
+                    node.warn(
+                        `Webhook Relay auto-configuration failed: ${err.message} — subscribing to bucket(s) without configuring them`
+                    );
                 }
-                // don't pass status messages to 
-                // Node-RED
-                node.log(`webhook relay status event received: '${parsed.status}', message: '${parsed.message}'`)
-                return;
             }
 
-            var msg = {
-                topic: parsed.meta.bucket_name,
-                payload: parsed
-            }
-            node.send(msg);
+            if (closed) return;
+            socket = new WebhookRelaySocket({
+                baseUrl: cfg.baseUrl,
+                auth: cfg.auth,
+                buckets,
+                outputNames,
+                onWebhook(event) {
+                    node.send({ topic: event.meta.bucket_name, payload: event });
+                },
+                onStatus(status, message) {
+                    switch (status) {
+                        case 'subscribed':
+                            node.status({ fill: 'green', shape: 'dot', text: 'connected' });
+                            break;
+                        case 'disconnected':
+                            node.status({ fill: 'yellow', shape: 'ring', text: 'reconnecting' });
+                            break;
+                        case 'unauthorized':
+                            node.status({ fill: 'red', shape: 'ring', text: 'unauthorized' });
+                            node.error(`Webhook Relay authentication failed: ${message || 'unauthorized'}`);
+                            break;
+                        default:
+                            break;
+                    }
+                },
+                onError(err) {
+                    node.warn(`websocket error: ${err.message}`);
+                },
+            });
+            socket.start();
         }
 
-        if (this.key && this.secret) {
-            var client = new ws.WebhookRelayClient(node.key, node.secret, node.bucketsFilter, handler);
-            client.connect();
-            node.whrClient = client;
-        }
-
-        this.on('input', function (msg) {
-            node.log(`responding to webhook event: '${msg.meta.id}', status: '${msg.status}'`)
-            var client = new ws.WebhookRelayClient(node.key, node.secret);
-            client.respond(msg)    
+        start().catch((err) => {
+            node.status({ fill: 'red', shape: 'ring', text: 'error' });
+            node.error(`failed to start: ${err.message}`);
         });
 
-        this.on("close", function () {
-            // TODO: disconnect ws-client
-            if (node.whrClient) {
-                node.whrClient.disconnect();
-            }
+        // Messages sent into the node are responses to previously received
+        // webhooks: { meta, status, body, headers } (top-level or in payload).
+        node.on('input', function (msg, send, done) {
+            api.respond(cfg, msg)
+                .then((payload) => {
+                    node.log(`responded to webhook '${payload.id}' with status ${payload.status_code}`);
+                    if (done) done();
+                })
+                .catch((err) => {
+                    if (done) done(err);
+                    else node.error(err, msg);
+                });
+        });
+
+        node.on('close', function (done) {
+            closed = true;
+            if (socket) socket.close();
+            done();
         });
     }
 
-    // Register the node by name. This must be called before overriding any of the
-    // Node functions.
-    RED.nodes.registerType("webhookrelay", WebhookRelayNode, {
+    RED.nodes.registerType('webhookrelay', WebhookRelayNode, {
         credentials: {
-            key: { type: "password" },
-            secret: { type: "password" }
-        }
+            key: { type: 'password' },
+            secret: { type: 'password' },
+        },
     });
-}
+};

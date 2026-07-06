@@ -1,0 +1,40 @@
+[
+    {
+        "id": "whr.example.in",
+        "type": "webhookrelay",
+        "name": "Webhook Relay",
+        "buckets": "node-red",
+        "autoConfigure": true,
+        "responseMode": "dynamic",
+        "responseCode": 200,
+        "responseBody": "",
+        "apiUrl": "",
+        "x": 160,
+        "y": 120,
+        "wires": [["whr.example.debug", "whr.example.respond"]]
+    },
+    {
+        "id": "whr.example.debug",
+        "type": "debug",
+        "name": "webhook",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "x": 420,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "whr.example.respond",
+        "type": "function",
+        "name": "build response",
+        "func": "return {\n    meta: msg.payload.meta, // from the original webhook — carries the message ID\n    status: 200,\n    body: JSON.stringify({ ok: true }),\n    headers: { \"content-type\": [\"application/json\"] }\n};",
+        "outputs": 1,
+        "noerr": 0,
+        "x": 440,
+        "y": 160,
+        "wires": [["whr.example.in"]]
+    }
+]

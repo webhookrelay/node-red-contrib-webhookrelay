@@ -1,90 +1,146 @@
-<script type="text/x-red" data-template-name="webhookrelay">
-     <h3>Subscription buckets</h3>
-     <p>
-        Buckets allow you to group and differentiate your incoming HTTP traffic.<br/> 
-        One or more, comma separated buckets to subscribe to. You can view <br/> 
-        existing buckets or create new ones on the <a href="https://my.webhookrelay.com/buckets" rel="noopener" target="_blank">buckets page</a>.
-     </p>
-     <br/>
-     <div class="form-row">
-         <label for="node-input-buckets"><i class="fa fa-tag"></i> Buckets</label>
-         <input type="text" id="node-input-buckets" placeholder="nodered">
-     </div>
-    
-     <br/>
-     <h3>Authentication</h3>
-     <p>
-        Token key and secret can be retrieved from 
-        <a href="https://my.webhookrelay.com/tokens" rel="noopener" target="_blank">https://my.webhookrelay.com/tokens</a>.        
-     </p>
-
-     <br/>
-
-     <div class="form-row">
-         <label for="node-input-key"><i class="fa fa-key"></i> Key</label>
-         <input type="text" id="node-input-key">
-     </div>
-     <div class="form-row">
-         <label for="node-input-secret"><i class="fa fa-key"></i> Secret</label>
-         <input type="password" id="node-input-secret">
-     </div>
- </script>
-
-
-<!-- Next, some simple help text is provided for the node.                   -->
-<script type="text/x-red" data-help-name="webhookrelay">
-    <!-- data-help-name identifies the node type this help is for             -->
-    <!-- This content appears in the Info sidebar when a node is selected     -->
-    <!-- The first <p> is used as the pop-up tool tip when hovering over a    -->
-    <!-- node in the palette.                                                 -->
-    <p>Webhook Relay node allows Node-RED to receive webhooks or any other HTTP
-       requests without having a public IP or configuring NAT/firewall. Register
-       on <a href="https://my.webhookrelay.com" rel="noopener" target="_blank">Webhook Relay</a>
-       website to get your public input endpoints.
+<script type="text/html" data-template-name="webhookrelay">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
+        <input type="text" id="node-input-name" placeholder="Name">
+    </div>
+    <div class="form-row">
+        <label for="node-input-buckets"><i class="fa fa-folder-o"></i> Buckets</label>
+        <input type="text" id="node-input-buckets" placeholder="node-red">
+    </div>
+    <div class="form-tips" style="margin-bottom: 12px;">
+        One or more comma-separated bucket names. With auto-configure enabled
+        they are created for you (nothing is ever deleted); existing ones can be
+        viewed on the <a href="https://my.webhookrelay.com/buckets" rel="noopener" target="_blank">buckets page</a>.
+    </div>
+    <div class="form-row">
+        <label for="node-input-autoConfigure" style="width: auto;">
+            <i class="fa fa-magic"></i> Automatically configure buckets
+        </label>
+        <input type="checkbox" id="node-input-autoConfigure" style="display: inline-block; width: auto; vertical-align: middle;">
+    </div>
+    <div id="webhookrelay-response-config">
+        <div class="form-row">
+            <label for="node-input-responseMode"><i class="fa fa-reply"></i> Response</label>
+            <select id="node-input-responseMode" style="width: 70%;">
+                <option value="static">Static — respond immediately</option>
+                <option value="dynamic">From flow — wait for a message sent into this node</option>
+            </select>
+        </div>
+        <div class="form-row">
+            <label for="node-input-responseCode"><i class="fa fa-hashtag"></i> Status code</label>
+            <input type="text" id="node-input-responseCode" placeholder="200" style="width: 100px;">
+        </div>
+        <div class="form-row">
+            <label for="node-input-responseBody"><i class="fa fa-file-text-o"></i> Body</label>
+            <input type="text" id="node-input-responseBody" placeholder="optional response body">
+        </div>
+    </div>
+    <div class="form-row">
+        <label for="node-input-apiUrl"><i class="fa fa-globe"></i> API URL</label>
+        <input type="text" id="node-input-apiUrl" placeholder="https://my.webhookrelay.com">
+    </div>
+    <hr/>
+    <p>
+        Authentication: create a token key &amp; secret (or an API key) on the
+        <a href="https://my.webhookrelay.com/tokens" rel="noopener" target="_blank">tokens page</a>.
+        Using an API key (<code>sk-…</code>)? Paste it into the secret field and
+        leave the key field empty.
     </p>
-    <p>Once connected, you will be able to receive full HTTP request information, such as URL called,
-       headers, body, query, method, as well as additional Webhook Relay metadata such as bucket name,
-       ID, configured output destination. Optionally, you can enable responses on the Webhook Relay service
-       and send back status code, headers and response body through this node that will be send back to 
-       the caller.
-    </p>
- </script>
+    <div class="form-row">
+        <label for="node-input-key"><i class="fa fa-key"></i> Key</label>
+        <input type="password" id="node-input-key">
+    </div>
+    <div class="form-row">
+        <label for="node-input-secret"><i class="fa fa-key"></i> Secret</label>
+        <input type="password" id="node-input-secret">
+    </div>
+</script>
 
-<!-- Finally, the node type is registered along with all of its properties   -->
-<!-- The example below shows a small subset of the properties that can be set-->
+<script type="text/html" data-help-name="webhookrelay">
+    <p>Receive webhooks (and reply to them) without exposing Node-RED to the
+       internet. Events arrive over an outbound WebSocket — no public IP,
+       port-forwarding, tunnel or agent. Register on
+       <a href="https://my.webhookrelay.com" rel="noopener" target="_blank">Webhook Relay</a>
+       to get started.
+    </p>
+
+    <h3>Auto-configuration</h3>
+    <p>With <b>Automatically configure buckets</b> enabled, deploying the node
+       provisions everything in Webhook Relay: the bucket(s), a public input
+       endpoint named <code>node-red</code> (with the configured response) and
+       an internal output the subscription is scoped to. Everything is
+       find-or-create — nothing is ever deleted — so the public URL stays stable
+       across redeploys. The URL is logged on startup and visible on the
+       <a href="https://my.webhookrelay.com/buckets" rel="noopener" target="_blank">buckets page</a>.
+    </p>
+
+    <h3>Output</h3>
+    <p>Each received webhook is sent as a message:</p>
+    <dl class="message-properties">
+        <dt>topic <span class="property-type">string</span></dt>
+        <dd>the bucket name</dd>
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>{ type, meta, headers, query, body, method }</code> — the full
+            request. <code>body</code> is the raw string; parse JSON with a JSON
+            node or <code>JSON.parse()</code>.</dd>
+    </dl>
+
+    <h3>Responding to webhooks</h3>
+    <p>Set <b>Response</b> to <i>From flow</i>, then send a message into this
+       node's input:</p>
+    <pre>return {
+    meta: msg.payload.meta, // from the original webhook
+    status: 200,
+    body: JSON.stringify({ ok: true }),
+    headers: { "content-type": ["application/json"] }
+};</pre>
+    <p>With <i>Static</i>, Webhook Relay replies immediately with the configured
+       status code and body.</p>
+</script>
+
 <script type="text/javascript">
     RED.nodes.registerType('webhookrelay', {
-        category: 'input',      // the palette category
-        defaults: {             // defines the editable properties of the node
-            buckets: { value: "" },   //  along with default values.             
+        category: 'input',
+        defaults: {
+            name: { value: '' },
+            buckets: { value: 'node-red' },
+            autoConfigure: { value: true },
+            responseMode: { value: 'static' },
+            responseCode: { value: 200 },
+            responseBody: { value: '' },
+            apiUrl: { value: '' }
         },
         credentials: {
-            key: { type: "password" },
-            secret: { type: "password" }
-        },
-        oneditsave: function () {
-            var trimFields = [
-                "key",
-                "secret"
-            ];
-            // Just in case any whitespace has crept in with the copy-paste of the fields
-            trimFields.forEach(function (field) {
-                var v = $("#node-input-" + field).val();
-                if (v) {
-                    v = v.trim();
-                    $("#node-input-" + field).val(v);
-                }               
-            });
+            key: { type: 'password' },
+            secret: { type: 'password' }
         },
         inputs: 1,
         outputs: 1,
-        color: "#C0DEED",
-        icon: "webhookrelay.png",
-        label: function () {     // sets the default label contents
-            return this.name || this.topic || "webhookrelay";
+        color: '#C0DEED',
+        icon: 'webhookrelay.png',
+        paletteLabel: 'webhook relay',
+        label: function () {
+            return this.name || this.buckets || 'webhookrelay';
         },
-        labelStyle: function () { // sets the class to apply to the label
-            return this.name ? "node_label_italic" : "";
+        labelStyle: function () {
+            return this.name ? 'node_label_italic' : '';
+        },
+        oneditprepare: function () {
+            // response settings only apply when the node manages the input
+            var toggleResponse = function () {
+                $('#webhookrelay-response-config').toggle($('#node-input-autoConfigure').is(':checked'));
+            };
+            $('#node-input-autoConfigure').on('change', toggleResponse);
+            toggleResponse();
+        },
+        oneditsave: function () {
+            // Just in case any whitespace has crept in with the copy-paste of the fields
+            ['key', 'secret', 'buckets', 'apiUrl'].forEach(function (field) {
+                var v = $('#node-input-' + field).val();
+                if (v) {
+                    $('#node-input-' + field).val(v.trim());
+                }
+            });
         }
     });
 </script>
